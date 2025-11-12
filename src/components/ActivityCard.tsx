@@ -1,4 +1,4 @@
-import { Calendar, MapPin, Users, AlertCircle, CheckCircle, Clock } from 'lucide-react';
+import { Calendar, MapPin, AlertCircle, CheckCircle, Clock } from 'lucide-react';
 import { formatDate, getTimeRemaining, getPriorityColor, getStatusColor } from '@/lib/utils';
 
 interface ActivityCardProps {

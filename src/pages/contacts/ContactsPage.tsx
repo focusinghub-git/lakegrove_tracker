@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
-import { Phone, Mail, Plus, Edit2, Trash2, AlertCircle } from 'lucide-react';
+import { Phone, Mail, Plus, Trash2, AlertCircle } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
-import { useAuth } from '@/App';
+import { useAuth } from '../../App';
 
 interface Contact {
   id: string;

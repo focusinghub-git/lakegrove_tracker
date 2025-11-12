@@ -1,5 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
-import { Building2, Plus, AlertCircle, CheckCircle, Clock, XCircle } from 'lucide-react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { Building2, Plus } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/App';
@@ -61,11 +61,37 @@ export const DashboardPage = () => {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
 
+  // Refs to prevent infinite loops
+  const fetchingRef = useRef(false);
+  const lastFetchParamsRef = useRef<string>('');
+  const fetchActivitiesRef = useRef<() => Promise<void>>();
+
   // Fetch activities with real-time updates
   const fetchActivities = useCallback(async () => {
+    // Prevent concurrent requests
+    if (fetchingRef.current) {
+      return;
+    }
+
+    // Skip if user or society_id is not available
+    if (!user?.society_id) {
+      setLoading(false);
+      return;
+    }
+
+    // Create a unique key for this fetch based on parameters
+    const fetchKey = `${user.society_id}-${statusFilter}-${typeFilter}-${priorityFilter}`;
+    
+    // Skip if we're fetching the same data (only skip if we have a previous fetch with same params)
+    if (lastFetchParamsRef.current === fetchKey) {
+      return;
+    }
+
     try {
+      fetchingRef.current = true;
       setLoading(true);
-      let query = supabase.from('activities').select('*').eq('society_id', user?.society_id);
+      
+      let query = supabase.from('activities').select('*').eq('society_id', user.society_id);
 
       // Apply filters
       if (statusFilter !== 'all') {
@@ -83,6 +109,7 @@ export const DashboardPage = () => {
       if (error) throw error;
 
       setActivities(data || []);
+      lastFetchParamsRef.current = fetchKey;
 
       // Calculate stats
       if (data) {
@@ -94,22 +121,40 @@ export const DashboardPage = () => {
           planned: data.filter((a) => a.status === 'planned').length,
         });
       }
-    } catch (error) {
-      console.error('Error fetching activities:', error);
-      toast({
-        title: 'Error',
-        description: 'Failed to load activities',
-        variant: 'destructive',
-      });
+    } catch (error: any) {
+      // Check for network resource errors - don't retry these
+      if (error?.message?.includes('ERR_INSUFFICIENT_RESOURCES') || 
+          error?.code === 'ERR_INSUFFICIENT_RESOURCES' ||
+          error?.message?.includes('Failed to fetch')) {
+        console.error('Network resources exhausted. Please refresh the page.');
+        // Don't show toast for resource errors to avoid spam
+      } else {
+        console.error('Error fetching activities:', error);
+        toast({
+          title: 'Error',
+          description: 'Failed to load activities',
+          variant: 'destructive',
+        });
+      }
     } finally {
       setLoading(false);
+      fetchingRef.current = false;
     }
   }, [user?.society_id, statusFilter, typeFilter, priorityFilter, toast]);
 
-  // Set up real-time subscription
+  // Keep ref updated with latest fetchActivities
   useEffect(() => {
-    if (!user?.society_id) return;
+    fetchActivitiesRef.current = fetchActivities;
+  }, [fetchActivities]);
 
+  // Set up real-time subscription (only when society_id changes)
+  useEffect(() => {
+    if (!user?.society_id) {
+      setLoading(false);
+      return;
+    }
+
+    // Initial fetch
     fetchActivities();
 
     // Subscribe to real-time changes
@@ -123,12 +168,17 @@ export const DashboardPage = () => {
           table: 'activities',
           filter: `society_id=eq.${user.society_id}`,
         },
-        (payload) => {
-          fetchActivities();
-          toast({
-            title: 'Update',
-            description: 'Activities updated',
-          });
+        (_payload) => {
+          // Only fetch if not already fetching
+          if (!fetchingRef.current && fetchActivitiesRef.current) {
+            // Reset fetch params to allow refresh on real-time updates
+            lastFetchParamsRef.current = '';
+            fetchActivitiesRef.current();
+            toast({
+              title: 'Update',
+              description: 'Activities updated',
+            });
+          }
         }
       )
       .subscribe();
@@ -136,7 +186,17 @@ export const DashboardPage = () => {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [user?.society_id, fetchActivities, toast]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.society_id]); // Only re-run when society_id changes
+
+  // Separate effect for filter changes
+  useEffect(() => {
+    if (!user?.society_id) return;
+    // Reset fetch params when filters change to allow new fetch
+    lastFetchParamsRef.current = '';
+    fetchActivities();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statusFilter, typeFilter, priorityFilter, user?.society_id]); // fetchActivities is stable due to useCallback
 
   // Filter activities based on search
   const filteredActivities = activities.filter((activity) =>
@@ -144,21 +204,6 @@ export const DashboardPage = () => {
     activity.description?.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
-  // Status badge component
-  const getStatusIcon = (status: string) => {
-    switch (status) {
-      case 'completed':
-        return <CheckCircle className="w-4 h-4 text-green-500" />;
-      case 'in_progress':
-        return <Clock className="w-4 h-4 text-blue-500" />;
-      case 'delayed':
-        return <AlertCircle className="w-4 h-4 text-red-500" />;
-      case 'planned':
-        return <Clock className="w-4 h-4 text-gray-500" />;
-      default:
-        return <XCircle className="w-4 h-4 text-gray-500" />;
-    }
-  };
 
   return (
     <div className="min-h-screen bg-background">
@@ -173,6 +218,15 @@ export const DashboardPage = () => {
               <div>
                 <h1 className="text-3xl font-bold text-foreground">LakeGrove Maintenance Tracker</h1>
                 <p className="text-muted-foreground">Kundli Society - Stay updated on all maintenance activities</p>
+                {/* Debug: Show current user role */}
+                {user && (
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Current Role: <span className="font-semibold">{user.role}</span>
+                    {user.role === 'resident' && (
+                      <span className="ml-2 text-orange-600">(Residents cannot create activities)</span>
+                    )}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -186,6 +240,11 @@ export const DashboardPage = () => {
                   <Plus className="w-4 h-4" />
                   New Activity
                 </button>
+              )}
+              {user?.role === 'resident' && (
+                <div className="text-sm text-muted-foreground px-3 py-2 bg-muted rounded-lg">
+                  Resident accounts can view activities only
+                </div>
               )}
             </div>
           </div>
@@ -250,8 +309,19 @@ export const DashboardPage = () => {
         ) : filteredActivities.length === 0 ? (
           <EmptyState
             title="No activities found"
-            description={searchTerm ? 'Try adjusting your search or filters' : 'Create your first maintenance activity'}
+            description={searchTerm ? 'Try adjusting your search or filters' : user?.role !== 'resident' ? 'Create your first maintenance activity' : 'No activities available yet'}
             icon={<Building2 className="w-12 h-12 text-muted-foreground" />}
+            action={
+              user?.role !== 'resident' && !searchTerm ? (
+                <button
+                  onClick={() => setIsCreateOpen(true)}
+                  className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition font-medium"
+                >
+                  <Plus className="w-5 h-5" />
+                  Create Activity
+                </button>
+              ) : null
+            }
           />
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">

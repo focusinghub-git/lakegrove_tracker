@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
-import { X, MessageSquare, Upload, AlertCircle, CheckCircle, Clock } from 'lucide-react';
+import { X, MessageSquare, Upload } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
-import { useAuth } from '@/App';
+import { useAuth } from '../App';
 
 interface ActivityDetailProps {
   open: boolean;
@@ -41,6 +41,18 @@ export const ActivityDetail = ({ open, onOpenChange, activity }: ActivityDetailP
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [selectedPhotoType, setSelectedPhotoType] = useState<'before' | 'during' | 'after' | 'general'>('general');
   const [loadingComments, setLoadingComments] = useState(false);
+
+  // Prevent body scroll when modal is open
+  useEffect(() => {
+    if (open) {
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = 'unset';
+    }
+    return () => {
+      document.body.style.overflow = 'unset';
+    };
+  }, [open]);
 
   // Fetch comments
   useEffect(() => {
@@ -144,7 +156,7 @@ export const ActivityDetail = ({ open, onOpenChange, activity }: ActivityDetailP
 
       // Upload file to Supabase Storage
       const fileName = `${activity.id}/${Date.now()}_${file.name}`;
-      const { error: uploadError, data } = await supabase.storage
+      const { error: uploadError } = await supabase.storage
         .from('activity-photos')
         .upload(fileName, file);
 
@@ -212,10 +224,22 @@ export const ActivityDetail = ({ open, onOpenChange, activity }: ActivityDetailP
     general: photos.filter((p) => p.photo_type === 'general'),
   };
 
+  if (!open) return null;
+
   return (
-    <div className={`fixed inset-0 z-50 bg-black/50 transition-opacity ${open ? 'opacity-100' : 'opacity-0 pointer-events-none'}`}>
-      <div className="flex items-center justify-center min-h-screen p-4">
-        <div className="bg-background rounded-lg shadow-lg max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+    <div 
+      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+      onClick={(e) => {
+        // Close modal when clicking on backdrop
+        if (e.target === e.currentTarget) {
+          onOpenChange(false);
+        }
+      }}
+    >
+      <div 
+        className="bg-background rounded-lg shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto border border-border/50 transform transition-all duration-200 scale-100"
+        onClick={(e) => e.stopPropagation()}
+      >
           {/* Header */}
           <div className="flex items-start justify-between p-6 border-b border-border sticky top-0 bg-background">
             <div className="flex-1">
@@ -390,6 +414,5 @@ export const ActivityDetail = ({ open, onOpenChange, activity }: ActivityDetailP
           </div>
         </div>
       </div>
-    </div>
   );
 };

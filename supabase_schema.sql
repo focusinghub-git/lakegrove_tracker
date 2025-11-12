@@ -167,6 +167,22 @@ CREATE POLICY "Users can view activities from their society"
   ON public.activities FOR SELECT
   USING (society_id = (SELECT society_id FROM public.users WHERE id = auth.uid()));
 
+CREATE POLICY "Users can create activities"
+  ON public.activities FOR INSERT
+  TO authenticated
+  WITH CHECK (
+    -- Check that the user exists and has a non-resident role
+    EXISTS (
+      SELECT 1 FROM public.users 
+      WHERE id = auth.uid() 
+      AND role IN ('rwa_admin', 'builder', 'vendor', 'super_admin')
+    )
+    -- Ensure created_by matches the authenticated user
+    AND created_by = auth.uid()
+    -- Ensure society_id matches the user's society
+    AND society_id = (SELECT society_id FROM public.users WHERE id = auth.uid())
+  );
+
 CREATE POLICY "Activity creators can update their activities"
   ON public.activities FOR UPDATE
   USING (created_by = auth.uid() OR (SELECT role FROM public.users WHERE id = auth.uid()) = 'super_admin');
