@@ -1,13 +1,15 @@
 import { useState, useEffect } from 'react';
-import { X, MessageSquare, Upload } from 'lucide-react';
+import { X, MessageSquare, Upload, Edit } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '../App';
+import { CreateActivityModal } from './CreateActivityModal';
 
 interface ActivityDetailProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   activity: any;
+  onActivityUpdated?: () => void; // Callback when activity is updated
 }
 
 interface Comment {
@@ -30,7 +32,7 @@ interface Photo {
   created_at: string;
 }
 
-export const ActivityDetail = ({ open, onOpenChange, activity }: ActivityDetailProps) => {
+export const ActivityDetail = ({ open, onOpenChange, activity, onActivityUpdated }: ActivityDetailProps) => {
   const { user } = useAuth();
   const { toast } = useToast();
 
@@ -41,6 +43,14 @@ export const ActivityDetail = ({ open, onOpenChange, activity }: ActivityDetailP
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [selectedPhotoType, setSelectedPhotoType] = useState<'before' | 'during' | 'after' | 'general'>('general');
   const [loadingComments, setLoadingComments] = useState(false);
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [currentActivity, setCurrentActivity] = useState(activity);
+
+  // Check if user can edit (same permissions as create, but residents can edit their own resident-type activities)
+  const canEdit = user?.role && (
+    ['rwa_admin', 'builder', 'vendor', 'super_admin'].includes(user.role) ||
+    (user.role === 'resident' && currentActivity?.activity_type === 'resident' && currentActivity?.created_by === user.id)
+  );
 
   // Prevent body scroll when modal is open
   useEffect(() => {
@@ -53,6 +63,11 @@ export const ActivityDetail = ({ open, onOpenChange, activity }: ActivityDetailP
       document.body.style.overflow = 'unset';
     };
   }, [open]);
+
+  // Update currentActivity when activity prop changes
+  useEffect(() => {
+    setCurrentActivity(activity);
+  }, [activity]);
 
   // Fetch comments
   useEffect(() => {
@@ -98,7 +113,48 @@ export const ActivityDetail = ({ open, onOpenChange, activity }: ActivityDetailP
 
     fetchComments();
     fetchPhotos();
+    
+    // Refresh activity data when modal opens
+    const refreshActivity = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('activities')
+          .select('*')
+          .eq('id', activity.id)
+          .single();
+        
+        if (!error && data) {
+          setCurrentActivity(data);
+        }
+      } catch (error) {
+        console.error('Error refreshing activity:', error);
+      }
+    };
+    
+    refreshActivity();
   }, [activity?.id, open, toast]);
+
+  // Handle activity update callback
+  const handleActivityUpdated = async () => {
+    if (onActivityUpdated) {
+      onActivityUpdated();
+    }
+    // Refresh activity data
+    try {
+      const { data, error } = await supabase
+        .from('activities')
+        .select('*')
+        .eq('id', activity.id)
+        .single();
+      
+      if (!error && data) {
+        setCurrentActivity(data);
+      }
+    } catch (error) {
+      console.error('Error refreshing activity:', error);
+    }
+    setIsEditModalOpen(false);
+  };
 
   // Handle comment submission
   const handleAddComment = async () => {
@@ -114,7 +170,7 @@ export const ActivityDetail = ({ open, onOpenChange, activity }: ActivityDetailP
     try {
       setIsSubmittingComment(true);
       const { error } = await supabase.from('comments').insert({
-        activity_id: activity.id,
+        activity_id: currentActivity.id,
         author_id: user?.id,
         content: newComment,
       });
@@ -125,7 +181,7 @@ export const ActivityDetail = ({ open, onOpenChange, activity }: ActivityDetailP
       const { data } = await supabase
         .from('comments')
         .select('*, author:users(full_name, profile_image_url)')
-        .eq('activity_id', activity.id)
+        .eq('activity_id', currentActivity.id)
         .order('created_at', { ascending: true });
 
       setComments(data || []);
@@ -155,7 +211,7 @@ export const ActivityDetail = ({ open, onOpenChange, activity }: ActivityDetailP
       setIsUploadingPhoto(true);
 
       // Upload file to Supabase Storage
-      const fileName = `${activity.id}/${Date.now()}_${file.name}`;
+      const fileName = `${currentActivity.id}/${Date.now()}_${file.name}`;
       const { error: uploadError } = await supabase.storage
         .from('activity-photos')
         .upload(fileName, file);
@@ -169,7 +225,7 @@ export const ActivityDetail = ({ open, onOpenChange, activity }: ActivityDetailP
 
       // Save photo record
       const { error: recordError } = await supabase.from('activity_photos').insert({
-        activity_id: activity.id,
+        activity_id: currentActivity.id,
         uploaded_by: user?.id,
         photo_url: publicUrl,
         photo_type: selectedPhotoType,
@@ -181,7 +237,7 @@ export const ActivityDetail = ({ open, onOpenChange, activity }: ActivityDetailP
       const { data: photosData } = await supabase
         .from('activity_photos')
         .select('*')
-        .eq('activity_id', activity.id)
+        .eq('activity_id', currentActivity.id)
         .order('created_at', { ascending: false });
 
       setPhotos(photosData || []);
@@ -202,7 +258,7 @@ export const ActivityDetail = ({ open, onOpenChange, activity }: ActivityDetailP
     }
   };
 
-  if (!open || !activity) return null;
+  if (!open || !currentActivity) return null;
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -227,74 +283,87 @@ export const ActivityDetail = ({ open, onOpenChange, activity }: ActivityDetailP
   if (!open) return null;
 
   return (
-    <div 
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
-      onClick={(e) => {
-        // Close modal when clicking on backdrop
-        if (e.target === e.currentTarget) {
-          onOpenChange(false);
-        }
-      }}
-    >
+    <>
       <div 
-        className="bg-background rounded-lg shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto border border-border/50 transform transition-all duration-200 scale-100"
-        onClick={(e) => e.stopPropagation()}
+        className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+        onClick={(e) => {
+          // Close modal when clicking on backdrop
+          if (e.target === e.currentTarget) {
+            onOpenChange(false);
+          }
+        }}
       >
-          {/* Header */}
-          <div className="flex items-start justify-between p-6 border-b border-border sticky top-0 bg-background">
-            <div className="flex-1">
-              <h2 className="text-2xl font-bold text-foreground">{activity.title}</h2>
-              <div className="flex items-center gap-2 mt-2">
-                <span className={`inline-block px-3 py-1 rounded-full text-sm font-semibold ${getStatusColor(activity.status)}`}>
-                  {activity.status.replace('_', ' ').toUpperCase()}
-                </span>
-                {activity.priority && (
-                  <span className="inline-block px-3 py-1 bg-primary/10 text-primary rounded-full text-sm font-semibold">
-                    {activity.priority.toUpperCase()}
+        <div 
+          className="bg-background rounded-lg shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto border border-border/50 transform transition-all duration-200 scale-100"
+          onClick={(e) => e.stopPropagation()}
+        >
+            {/* Header */}
+            <div className="flex items-start justify-between p-6 border-b border-border sticky top-0 bg-background">
+              <div className="flex-1">
+                <h2 className="text-2xl font-bold text-foreground">{currentActivity.title}</h2>
+                <div className="flex items-center gap-2 mt-2">
+                  <span className={`inline-block px-3 py-1 rounded-full text-sm font-semibold ${getStatusColor(currentActivity.status)}`}>
+                    {currentActivity.status.replace('_', ' ').toUpperCase()}
                   </span>
+                  {currentActivity.priority && (
+                    <span className="inline-block px-3 py-1 bg-primary/10 text-primary rounded-full text-sm font-semibold">
+                      {currentActivity.priority.toUpperCase()}
+                    </span>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {canEdit && (
+                  <button
+                    onClick={() => setIsEditModalOpen(true)}
+                    className="inline-flex items-center gap-2 px-3 py-2 bg-primary/10 text-primary rounded-lg hover:bg-primary/20 transition text-sm font-medium"
+                    title="Edit Activity"
+                  >
+                    <Edit className="w-4 h-4" />
+                    Edit
+                  </button>
                 )}
+                <button
+                  onClick={() => onOpenChange(false)}
+                  className="text-muted-foreground hover:text-foreground transition"
+                >
+                  <X className="w-6 h-6" />
+                </button>
               </div>
             </div>
-            <button
-              onClick={() => onOpenChange(false)}
-              className="text-muted-foreground hover:text-foreground transition"
-            >
-              <X className="w-6 h-6" />
-            </button>
-          </div>
 
           {/* Body */}
           <div className="p-6 space-y-6">
             {/* Description */}
             <div>
               <h3 className="font-semibold text-foreground mb-2">Description</h3>
-              <p className="text-muted-foreground">{activity.description || 'No description provided'}</p>
+              <p className="text-muted-foreground">{currentActivity.description || 'No description provided'}</p>
             </div>
 
             {/* Details Grid */}
             <div className="grid grid-cols-2 gap-4">
-              {activity.area && (
+              {currentActivity.area && (
                 <div>
                   <label className="text-sm font-semibold text-muted-foreground">Location</label>
-                  <p className="text-foreground mt-1">{activity.area}</p>
+                  <p className="text-foreground mt-1">{currentActivity.area}</p>
                 </div>
               )}
-              {activity.activity_type && (
+              {currentActivity.activity_type && (
                 <div>
                   <label className="text-sm font-semibold text-muted-foreground">Type</label>
-                  <p className="text-foreground mt-1 capitalize">{activity.activity_type}</p>
+                  <p className="text-foreground mt-1 capitalize">{currentActivity.activity_type}</p>
                 </div>
               )}
-              {activity.expected_completion_date && (
+              {currentActivity.expected_completion_date && (
                 <div>
                   <label className="text-sm font-semibold text-muted-foreground">Expected Completion</label>
-                  <p className="text-foreground mt-1">{new Date(activity.expected_completion_date).toLocaleDateString()}</p>
+                  <p className="text-foreground mt-1">{new Date(currentActivity.expected_completion_date).toLocaleDateString()}</p>
                 </div>
               )}
-              {activity.budget && (
+              {currentActivity.budget && (
                 <div>
                   <label className="text-sm font-semibold text-muted-foreground">Budget</label>
-                  <p className="text-foreground mt-1">₹{activity.budget.toLocaleString()}</p>
+                  <p className="text-foreground mt-1">₹{currentActivity.budget.toLocaleString()}</p>
                 </div>
               )}
             </div>
@@ -414,5 +483,16 @@ export const ActivityDetail = ({ open, onOpenChange, activity }: ActivityDetailP
           </div>
         </div>
       </div>
+      
+      {/* Edit Activity Modal */}
+      {canEdit && (
+        <CreateActivityModal
+          open={isEditModalOpen}
+          onOpenChange={setIsEditModalOpen}
+          onActivityCreated={handleActivityUpdated}
+          activity={currentActivity}
+        />
+      )}
+    </>
   );
 };

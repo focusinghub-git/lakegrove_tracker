@@ -18,7 +18,7 @@ interface Activity {
   title: string;
   description: string | null;
   status: 'planned' | 'in_progress' | 'completed' | 'delayed' | 'cancelled';
-  activity_type: 'rwa' | 'builder' | 'vendor';
+  activity_type: 'rwa' | 'builder' | 'vendor' | 'resident';
   expected_completion_date: string | null;
   actual_completion_date: string | null;
   area: string | null;
@@ -223,7 +223,7 @@ export const DashboardPage = () => {
                   <p className="text-xs text-muted-foreground mt-1">
                     Current Role: <span className="font-semibold">{user.role}</span>
                     {user.role === 'resident' && (
-                      <span className="ml-2 text-orange-600">(Residents cannot create activities)</span>
+                      <span className="ml-2 text-blue-600">(Residents can report maintenance issues)</span>
                     )}
                   </p>
                 )}
@@ -232,20 +232,13 @@ export const DashboardPage = () => {
 
             <div className="flex items-center gap-2">
               <NotificationCenter />
-              {user?.role !== 'resident' && (
-                <button
-                  onClick={() => setIsCreateOpen(true)}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition"
-                >
-                  <Plus className="w-4 h-4" />
-                  New Activity
-                </button>
-              )}
-              {user?.role === 'resident' && (
-                <div className="text-sm text-muted-foreground px-3 py-2 bg-muted rounded-lg">
-                  Resident accounts can view activities only
-                </div>
-              )}
+              <button
+                onClick={() => setIsCreateOpen(true)}
+                className="inline-flex items-center justify-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition"
+              >
+                <Plus className="w-4 h-4" />
+                {user?.role === 'resident' ? 'Report Issue' : 'New Activity'}
+              </button>
             </div>
           </div>
         </div>
@@ -309,16 +302,16 @@ export const DashboardPage = () => {
         ) : filteredActivities.length === 0 ? (
           <EmptyState
             title="No activities found"
-            description={searchTerm ? 'Try adjusting your search or filters' : user?.role !== 'resident' ? 'Create your first maintenance activity' : 'No activities available yet'}
+            description={searchTerm ? 'Try adjusting your search or filters' : user?.role === 'resident' ? 'Report your first maintenance issue' : 'Create your first maintenance activity'}
             icon={<Building2 className="w-12 h-12 text-muted-foreground" />}
             action={
-              user?.role !== 'resident' && !searchTerm ? (
+              !searchTerm ? (
                 <button
                   onClick={() => setIsCreateOpen(true)}
                   className="inline-flex items-center justify-center gap-2 px-6 py-3 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition font-medium"
                 >
                   <Plus className="w-5 h-5" />
-                  Create Activity
+                  {user?.role === 'resident' ? 'Report Issue' : 'Create Activity'}
                 </button>
               ) : null
             }
@@ -340,11 +333,14 @@ export const DashboardPage = () => {
       </main>
 
       {/* Modals */}
-      <ActivityDetail open={isDetailOpen} onOpenChange={setIsDetailOpen} activity={selectedActivity} />
+      <ActivityDetail 
+        open={isDetailOpen} 
+        onOpenChange={setIsDetailOpen} 
+        activity={selectedActivity}
+        onActivityUpdated={fetchActivities}
+      />
 
-      {user?.role !== 'resident' && (
-        <CreateActivityModal open={isCreateOpen} onOpenChange={setIsCreateOpen} onActivityCreated={fetchActivities} />
-      )}
+      <CreateActivityModal open={isCreateOpen} onOpenChange={setIsCreateOpen} onActivityCreated={fetchActivities} />
     </div>
   );
 };

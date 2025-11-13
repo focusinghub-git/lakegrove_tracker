@@ -8,12 +8,13 @@ interface CreateActivityModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onActivityCreated: () => void;
+  activity?: any; // Optional: if provided, modal will be in edit mode
 }
 
 interface ActivityTemplate {
   title: string;
   description: string;
-  activity_type: 'rwa' | 'builder' | 'vendor';
+  activity_type: 'rwa' | 'builder' | 'vendor' | 'resident';
   priority: 'low' | 'medium' | 'high' | 'urgent';
   area?: string;
   budget?: string;
@@ -191,22 +192,130 @@ const ACTIVITY_TEMPLATES: ActivityTemplate[] = [
     area: 'Lobby & Common Areas',
     budget: '10000',
   },
+  // Resident Issues
+  {
+    title: 'Apartment Water Leak',
+    description: 'Water leakage in my apartment from ceiling/walls/pipes',
+    activity_type: 'resident',
+    priority: 'urgent',
+    area: 'Apartment',
+    budget: '0',
+  },
+  {
+    title: 'Electrical Issue in Apartment',
+    description: 'Electrical problems, power cuts, or wiring issues in my apartment',
+    activity_type: 'resident',
+    priority: 'urgent',
+    area: 'Apartment',
+    budget: '0',
+  },
+  {
+    title: 'Plumbing Problem',
+    description: 'Blocked drains, broken pipes, or plumbing issues in my apartment',
+    activity_type: 'resident',
+    priority: 'high',
+    area: 'Apartment',
+    budget: '0',
+  },
+  {
+    title: 'Door/Window Repair Needed',
+    description: 'Door or window not closing properly, lock issues, or frame damage',
+    activity_type: 'resident',
+    priority: 'medium',
+    area: 'Apartment',
+    budget: '0',
+  },
+  {
+    title: 'AC Not Working',
+    description: 'Air conditioning unit not cooling properly or not functioning',
+    activity_type: 'resident',
+    priority: 'high',
+    area: 'Apartment',
+    budget: '0',
+  },
+  {
+    title: 'Parking Space Issue',
+    description: 'Issues with assigned parking space or parking area',
+    activity_type: 'resident',
+    priority: 'medium',
+    area: 'Parking Area',
+    budget: '0',
+  },
+  {
+    title: 'Noise Complaint',
+    description: 'Excessive noise from neighbors or common areas',
+    activity_type: 'resident',
+    priority: 'medium',
+    area: 'Building',
+    budget: '0',
+  },
+  {
+    title: 'Security Concern',
+    description: 'Security-related issues or safety concerns',
+    activity_type: 'resident',
+    priority: 'high',
+    area: 'Building/Common Areas',
+    budget: '0',
+  },
+  // Add your new templates here - Example:
+  // {
+  //   title: 'Your New Activity Title',
+  //   description: 'Description of the activity',
+  //   activity_type: 'rwa', // or 'builder' or 'vendor'
+  //   priority: 'medium', // or 'low', 'high', 'urgent'
+  //   area: 'Location/Area',
+  //   budget: '15000', // Budget amount as string
+  // },
 ];
 
-export const CreateActivityModal = ({ open, onOpenChange, onActivityCreated }: CreateActivityModalProps) => {
+export const CreateActivityModal = ({ open, onOpenChange, onActivityCreated, activity }: CreateActivityModalProps) => {
   const { user } = useAuth();
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
   const [selectedTemplate, setSelectedTemplate] = useState<string>('');
+  const isEditMode = !!activity;
+  
   const [formData, setFormData] = useState({
     title: '',
     description: '',
-    activity_type: 'rwa' as 'rwa' | 'builder' | 'vendor',
+    activity_type: 'rwa' as 'rwa' | 'builder' | 'vendor' | 'resident',
     priority: 'medium' as 'low' | 'medium' | 'high' | 'urgent',
+    status: 'planned' as 'planned' | 'in_progress' | 'completed' | 'delayed' | 'cancelled',
     area: '',
     expected_completion_date: '',
     budget: '',
   });
+
+  // Populate form when editing
+  useEffect(() => {
+    if (activity && open) {
+      setFormData({
+        title: activity.title || '',
+        description: activity.description || '',
+        activity_type: activity.activity_type || 'rwa',
+        priority: activity.priority || 'medium',
+        status: activity.status || 'planned',
+        area: activity.area || '',
+        expected_completion_date: activity.expected_completion_date 
+          ? new Date(activity.expected_completion_date).toISOString().split('T')[0]
+          : '',
+        budget: activity.budget ? activity.budget.toString() : '',
+      });
+    } else if (!activity && open) {
+      // Reset form for create mode - default to resident type if user is a resident
+      setFormData({
+        title: '',
+        description: '',
+        activity_type: user?.role === 'resident' ? 'resident' : 'rwa',
+        priority: 'medium',
+        status: 'planned',
+        area: '',
+        expected_completion_date: '',
+        budget: '',
+      });
+      setSelectedTemplate('');
+    }
+  }, [activity, open, user?.role]);
 
   // Prevent body scroll when modal is open
   useEffect(() => {
@@ -255,45 +364,71 @@ export const CreateActivityModal = ({ open, onOpenChange, onActivityCreated }: C
 
     setLoading(true);
     try {
-      const { error } = await supabase.from('activities').insert([
-        {
-          society_id: user.society_id,
-          title: formData.title,
-          description: formData.description || null,
-          activity_type: formData.activity_type,
-          priority: formData.priority,
-          area: formData.area || null,
-          expected_completion_date: formData.expected_completion_date || null,
-          budget: formData.budget ? parseFloat(formData.budget) : null,
+      if (isEditMode && activity) {
+        // Update existing activity
+        const { error } = await supabase
+          .from('activities')
+          .update({
+            title: formData.title,
+            description: formData.description || null,
+            activity_type: formData.activity_type,
+            priority: formData.priority,
+            status: formData.status,
+            area: formData.area || null,
+            expected_completion_date: formData.expected_completion_date || null,
+            budget: formData.budget ? parseFloat(formData.budget) : null,
+          })
+          .eq('id', activity.id);
+
+        if (error) throw error;
+
+        toast({
+          title: 'Success',
+          description: 'Activity updated successfully',
+        });
+      } else {
+        // Create new activity
+        const { error } = await supabase.from('activities').insert([
+          {
+            society_id: user.society_id,
+            title: formData.title,
+            description: formData.description || null,
+            activity_type: formData.activity_type,
+            priority: formData.priority,
+            area: formData.area || null,
+            expected_completion_date: formData.expected_completion_date || null,
+            budget: formData.budget ? parseFloat(formData.budget) : null,
+            status: 'planned',
+            created_by: user.id,
+          },
+        ]);
+
+        if (error) throw error;
+
+        toast({
+          title: 'Success',
+          description: 'Activity created successfully',
+        });
+
+        setFormData({
+          title: '',
+          description: '',
+          activity_type: user?.role === 'resident' ? 'resident' : 'rwa',
+          priority: 'medium',
           status: 'planned',
-          created_by: user.id,
-        },
-      ]);
-
-      if (error) throw error;
-
-      toast({
-        title: 'Success',
-        description: 'Activity created successfully',
-      });
-
-      setFormData({
-        title: '',
-        description: '',
-        activity_type: 'rwa',
-        priority: 'medium',
-        area: '',
-        expected_completion_date: '',
-        budget: '',
-      });
-      setSelectedTemplate('');
+          area: '',
+          expected_completion_date: '',
+          budget: '',
+        });
+        setSelectedTemplate('');
+      }
 
       onOpenChange(false);
       onActivityCreated();
     } catch (error: any) {
       toast({
         title: 'Error',
-        description: error.message || 'Failed to create activity',
+        description: error.message || (isEditMode ? 'Failed to update activity' : 'Failed to create activity'),
         variant: 'destructive',
       });
     } finally {
@@ -319,7 +454,9 @@ export const CreateActivityModal = ({ open, onOpenChange, onActivityCreated }: C
       >
         {/* Header */}
         <div className="flex items-center justify-between p-6 border-b border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800/50">
-          <h2 className="text-2xl font-semibold text-gray-900 dark:text-gray-100">Create New Activity</h2>
+          <h2 className="text-2xl font-semibold text-gray-900 dark:text-gray-100">
+            {isEditMode ? 'Edit Activity' : 'Create New Activity'}
+          </h2>
           <button
             onClick={() => onOpenChange(false)}
             className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 transition-colors p-1 rounded-md hover:bg-gray-200 dark:hover:bg-gray-700"
@@ -331,46 +468,55 @@ export const CreateActivityModal = ({ open, onOpenChange, onActivityCreated }: C
         {/* Scrollable Content */}
         <div className="overflow-y-auto flex-1">
           <form onSubmit={handleSubmit} className="p-6 space-y-5 bg-white dark:bg-gray-900">
-          {/* Activity Template Selector */}
-          <div className="bg-gray-50 dark:bg-gray-800/50 p-4 rounded-lg border border-gray-200 dark:border-gray-700">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-              Quick Select: Choose a Common Activity Template
-            </label>
-            <select
-              value={selectedTemplate}
-              onChange={(e) => {
-                setSelectedTemplate(e.target.value);
-                handleTemplateSelect(e.target.value);
-              }}
-              className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 text-sm"
-            >
-              <option value="">-- Select a template or fill manually --</option>
-              <optgroup label="RWA Activities">
-                {ACTIVITY_TEMPLATES.filter((t) => t.activity_type === 'rwa').map((template) => (
-                  <option key={template.title} value={template.title}>
-                  {template.title}
-                </option>
-                ))}
-              </optgroup>
-              <optgroup label="Builder Activities">
-                {ACTIVITY_TEMPLATES.filter((t) => t.activity_type === 'builder').map((template) => (
-                  <option key={template.title} value={template.title}>
-                  {template.title}
-                </option>
-                ))}
-              </optgroup>
-              <optgroup label="Vendor Activities">
-                {ACTIVITY_TEMPLATES.filter((t) => t.activity_type === 'vendor').map((template) => (
-                  <option key={template.title} value={template.title}>
-                  {template.title}
-                </option>
-                ))}
-              </optgroup>
-            </select>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
-              Select a template to auto-fill the form, or leave blank to fill manually
-            </p>
-          </div>
+          {/* Activity Template Selector - Only show in create mode */}
+          {!isEditMode && (
+            <div className="bg-gray-50 dark:bg-gray-800/50 p-4 rounded-lg border border-gray-200 dark:border-gray-700">
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
+                Quick Select: Choose a Common Activity Template
+              </label>
+              <select
+                value={selectedTemplate}
+                onChange={(e) => {
+                  setSelectedTemplate(e.target.value);
+                  handleTemplateSelect(e.target.value);
+                }}
+                className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 text-sm"
+              >
+                <option value="">-- Select a template or fill manually --</option>
+                <optgroup label="RWA Activities">
+                  {ACTIVITY_TEMPLATES.filter((t) => t.activity_type === 'rwa').map((template) => (
+                    <option key={template.title} value={template.title}>
+                    {template.title}
+                  </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Builder Activities">
+                  {ACTIVITY_TEMPLATES.filter((t) => t.activity_type === 'builder').map((template) => (
+                    <option key={template.title} value={template.title}>
+                    {template.title}
+                  </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Vendor Activities">
+                  {ACTIVITY_TEMPLATES.filter((t) => t.activity_type === 'vendor').map((template) => (
+                    <option key={template.title} value={template.title}>
+                    {template.title}
+                  </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Resident Issues">
+                  {ACTIVITY_TEMPLATES.filter((t) => t.activity_type === 'resident').map((template) => (
+                    <option key={template.title} value={template.title}>
+                    {template.title}
+                  </option>
+                  ))}
+                </optgroup>
+              </select>
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-2">
+                Select a template to auto-fill the form, or leave blank to fill manually
+              </p>
+            </div>
+          )}
 
           <div className="border-t border-gray-200 dark:border-gray-700 pt-5">
             <div>
@@ -411,14 +557,21 @@ export const CreateActivityModal = ({ open, onOpenChange, onActivityCreated }: C
                 value={formData.activity_type}
                 onChange={(e) => {
                   setFormData({ ...formData, activity_type: e.target.value as any });
-                  setSelectedTemplate(''); // Clear template selection when manually editing
+                  if (!isEditMode) setSelectedTemplate(''); // Clear template selection when manually editing
                 }}
-                className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 text-sm"
+                disabled={user?.role === 'resident' && !isEditMode} // Residents can only create resident-type activities
+                className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <option value="rwa">RWA</option>
                 <option value="builder">Builder</option>
                 <option value="vendor">Vendor</option>
+                <option value="resident">Resident Issue</option>
               </select>
+              {user?.role === 'resident' && !isEditMode && (
+                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                  Residents can only create Resident Issue type activities
+                </p>
+              )}
             </div>
 
             <div>
@@ -428,7 +581,7 @@ export const CreateActivityModal = ({ open, onOpenChange, onActivityCreated }: C
                 value={formData.priority}
                 onChange={(e) => {
                   setFormData({ ...formData, priority: e.target.value as any });
-                  setSelectedTemplate(''); // Clear template selection when manually editing
+                  if (!isEditMode) setSelectedTemplate(''); // Clear template selection when manually editing
                 }}
                 className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 text-sm"
               >
@@ -439,6 +592,27 @@ export const CreateActivityModal = ({ open, onOpenChange, onActivityCreated }: C
               </select>
             </div>
           </div>
+
+          {/* Status field - Only show in edit mode */}
+          {isEditMode && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Status *</label>
+              <select
+                required
+                value={formData.status}
+                onChange={(e) => {
+                  setFormData({ ...formData, status: e.target.value as any });
+                }}
+                className="w-full px-4 py-2.5 border border-gray-300 dark:border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-white dark:bg-gray-700 text-gray-900 dark:text-gray-100 text-sm"
+              >
+                <option value="planned">Planned</option>
+                <option value="in_progress">In Progress</option>
+                <option value="completed">Completed</option>
+                <option value="delayed">Delayed</option>
+                <option value="cancelled">Cancelled</option>
+              </select>
+            </div>
+          )}
 
           <div>
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Area</label>
@@ -496,7 +670,7 @@ export const CreateActivityModal = ({ open, onOpenChange, onActivityCreated }: C
               disabled={loading}
               className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed text-sm font-medium shadow-sm"
             >
-              {loading ? 'Creating...' : 'Create Activity'}
+              {loading ? (isEditMode ? 'Updating...' : 'Creating...') : (isEditMode ? 'Update Activity' : 'Create Activity')}
             </button>
           </div>
         </form>

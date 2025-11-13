@@ -13,30 +13,34 @@ export const ActivityDetailPage = () => {
   const [activity, setActivity] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const fetchActivity = async () => {
     if (!id) return;
+    
+    try {
+      setLoading(true);
+      const { data, error } = await supabase.from('activities').select('*').eq('id', id).single();
 
-    const fetchActivity = async () => {
-      try {
-        setLoading(true);
-        const { data, error } = await supabase.from('activities').select('*').eq('id', id).single();
+      if (error) throw error;
+      setActivity(data);
+    } catch (error: any) {
+      toast({
+        title: 'Error',
+        description: error.message || 'Failed to load activity',
+        variant: 'destructive',
+      });
+      navigate('/dashboard');
+    } finally {
+      setLoading(false);
+    }
+  };
 
-        if (error) throw error;
-        setActivity(data);
-      } catch (error: any) {
-        toast({
-          title: 'Error',
-          description: error.message || 'Failed to load activity',
-          variant: 'destructive',
-        });
-        navigate('/dashboard');
-      } finally {
-        setLoading(false);
-      }
-    };
-
+  useEffect(() => {
     fetchActivity();
   }, [id, navigate, toast]);
+
+  const handleActivityUpdated = () => {
+    fetchActivity();
+  };
 
   if (loading) {
     return <LoadingSpinner />;
@@ -60,7 +64,12 @@ export const ActivityDetailPage = () => {
         Back to Dashboard
       </button>
 
-      <ActivityDetail open={true} onOpenChange={() => navigate('/dashboard')} activity={activity} />
+      <ActivityDetail 
+        open={true} 
+        onOpenChange={() => navigate('/dashboard')} 
+        activity={activity}
+        onActivityUpdated={handleActivityUpdated}
+      />
     </div>
   );
 };

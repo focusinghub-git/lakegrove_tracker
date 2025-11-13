@@ -52,7 +52,7 @@ export interface Database {
           title: string
           description: string | null
           status: 'planned' | 'in_progress' | 'completed' | 'delayed' | 'cancelled'
-          activity_type: 'rwa' | 'builder' | 'vendor'
+          activity_type: 'rwa' | 'builder' | 'vendor' | 'resident'
           assigned_to: string | null
           expected_completion_date: string | null
           actual_completion_date: string | null

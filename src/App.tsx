@@ -319,7 +319,6 @@ function App() {
             element={
               <ProtectedRoute>
                 <MainLayout />
-                <Outlet />
               </ProtectedRoute>
             }
           >

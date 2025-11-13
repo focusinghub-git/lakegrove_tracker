@@ -46,6 +46,7 @@ export const ActivityFilters = ({
           <option value="rwa">RWA</option>
           <option value="builder">Builder</option>
           <option value="vendor">Vendor</option>
+          <option value="resident">Resident Issue</option>
         </select>
       </div>
 
