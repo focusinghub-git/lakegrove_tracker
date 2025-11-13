@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, Outlet } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 
@@ -124,7 +124,7 @@ function App() {
 
             if (createError) {
               // If 409 (conflict), record might already exist - try to fetch it
-              if (createError.code === '23505' || createError.status === 409) {
+              if (createError.code === '23505' || (createError as any).status === 409) {
                 console.log('User record already exists, fetching...');
                 const { data: existingUser, error: fetchError } = await supabase
                   .from('users')
@@ -223,7 +223,7 @@ function App() {
 
               if (createError) {
                 // If 409 (conflict), record might already exist - try to fetch it
-                if (createError.code === '23505' || createError.status === 409) {
+                if (createError.code === '23505' || (createError as any).status === 409) {
                   console.log('User record already exists, fetching...');
                   const { data: existingUser, error: fetchError } = await supabase
                     .from('users')
